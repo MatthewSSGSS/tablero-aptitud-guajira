@@ -1,245 +1,104 @@
-import dash
-from dash import dcc, html, Input, Output
+"""Tablero: aptitud del suelo para carne bovina en pastoreo, La Guajira."""
+import json
+import os
+
 import pandas as pd
 import plotly.express as px
-import numpy as np
+from dash import Dash, Input, Output, dash_table, dcc, html
 
-# Inicializar la aplicación Dash
-app = dash.Dash(__name__)
-app.title = "Análisis Aptitud - La Guajira"
+with open("aptitud_guajira.geojson", encoding="utf-8") as f:
+    GEO = json.load(f)
 
-# Configuración para Render
-server = app.server
-
-# Cargar y preparar datos con manejo de errores
-try:
-    df = pd.read_csv("datos_guajira.csv")
-    print("CSV cargado exitosamente!")
-    print(f"Columnas: {df.columns.tolist()}")
-    print(f"Forma del dataset: {df.shape}")
-    
-    # Limpiar y preparar datos 
-    df["Código municipio"] = df["Código municipio"].astype(str).str.zfill(5)
-    df["Código departamento"] = df["Código departamento"].astype(str).str.zfill(2)
-    df['Área (ha)'] = df['Área (ha)'].astype(str).str.replace(',', '').astype(float)
-    
-except Exception as e:
-    print(f"Error cargando CSV: {e}")
-    # Datos de ejemplo como fallback
-    df = pd.DataFrame({
-        'Municipio': ['Riohacha', 'Maicao', 'Uribia', 'Manaure', 'Albania'],
-        'Aptitud': ['Aptitud alta', 'Aptitud media', 'Aptitud baja', 'No apta', 'Aptitud media'],
-        'Área (ha)': [15000, 12000, 8000, 5000, 9000],
-        'Código municipio': ['44001', '44002', '44003', '44004', '44005'],
-        'Código departamento': ['44', '44', '44', '44', '44']
-    })
-    print("Usando datos de ejemplo")
-
-# Crear datos simplificados para el mapa 
-def crear_datos_mapa():
-    # Coordenadas aproximadas de municipios de La Guajira
-    coordenadas = {
-        'Riohacha': [11.5444, -72.9072],
-        'Maicao': [11.3778, -72.2389],
-        'Uribia': [11.7139, -72.2658],
-        'Manaure': [11.7750, -72.4444],
-        'Albania': [11.1600, -72.5917],
-        'Barrancas': [10.9575, -72.7958],
-        'Fonseca': [10.8861, -72.8486],
-        'San Juan': [10.7711, -72.9603],
-        'Villanueva': [10.6053, -72.9800],
-        'Urumita': [10.5589, -73.0153]
-    }
-    
-    # Agregar coordenadas al DataFrame
-    df_mapa = df.copy()
-    df_mapa['Latitud'] = df_mapa['Municipio'].map(lambda x: coordenadas.get(x, [11.3, -72.5])[0])
-    df_mapa['Longitud'] = df_mapa['Municipio'].map(lambda x: coordenadas.get(x, [11.3, -72.5])[1])
-    
-    return df_mapa
-
-df_mapa = crear_datos_mapa()
-
-# Calcular métricas
-total_municipios = df['Municipio'].nunique()
-total_area = df['Área (ha)'].sum()
-aptitud_counts = df['Aptitud'].value_counts()
-
-# Colores
-colores = {
-    'No apta': '#FF6B6B',
-    'Aptitud baja': '#FFD166', 
-    'Aptitud media': '#06D6A0',
-    'Aptitud alta': '#118AB2'
+df = pd.DataFrame([{"id": z["id"], **z["properties"]} for z in GEO["features"]])
+ORDEN = ["Aptitud alta", "Aptitud media", "Aptitud baja", "Exclusión legal", "No apta"]
+COLORES = {
+    "Aptitud alta": "#1a7f4e",
+    "Aptitud media": "#7fbf7b",
+    "Aptitud baja": "#e6c35c",
+    "Exclusión legal": "#7b6ca8",
+    "No apta": "#d9d4cc",
 }
+APTAS = ORDEN[:3]
+TOTAL = df["ha"].sum()
 
-# Layout simple y estable
-app.layout = html.Div([
-    html.H1("🌱 Aptitud para Producción Bovina - La Guajira", 
-            style={'textAlign': 'center', 'color': '#2c3e50', 'marginBottom': '20px'}),
-    
-    # Métricas
-    html.Div([
-        html.Div([
-            html.H3(f"{total_municipios}", style={'color': '#2c3e50', 'margin': '0'}),
-            html.P("Municipios", style={'margin': '0', 'color': '#7f8c8d'})
-        ], style={'textAlign': 'center', 'padding': '15px', 'flex': '1'}),
-        
-        html.Div([
-            html.H3(f"{total_area:,.0f} ha", style={'color': '#2c3e50', 'margin': '0'}),
-            html.P("Área total", style={'margin': '0', 'color': '#7f8c8d'})
-        ], style={'textAlign': 'center', 'padding': '15px', 'flex': '1'}),
-        
-        html.Div([
-            html.H3(f"{len(aptitud_counts)}", style={'color': '#2c3e50', 'margin': '0'}),
-            html.P("Categorías", style={'margin': '0', 'color': '#7f8c8d'})
-        ], style={'textAlign': 'center', 'padding': '15px', 'flex': '1'})
-    ], style={'display': 'flex', 'justifyContent': 'space-around', 'marginBottom': '30px', 'backgroundColor': '#ecf0f1', 'padding': '10px', 'borderRadius': '8px'}),
-    
-    # Filtro
-    html.Div([
-        dcc.Dropdown(
-            id='filtro-aptitud',
-            options=[{'label': 'Todas las zonas', 'value': 'all'}] + 
-                    [{'label': aptitud, 'value': aptitud} for aptitud in sorted(df['Aptitud'].unique())],
-            value='all',
-            style={'width': '50%', 'margin': 'auto'},
-            clearable=False
-        )
-    ], style={'marginBottom': '30px'}),
-    
-    # Mapa Interactivo
-    html.Div([
-        html.H3("Mapa Interactivo de La Guajira"),
-        dcc.Graph(id='mapa-interactivo')
-    ], style={'marginBottom': '30px', 'padding': '15px', 'backgroundColor': 'white', 'borderRadius': '8px', 'boxShadow': '0 2px 4px rgba(0,0,0,0.1)'}),
-    
-    # Gráfico de áreas
-    html.Div([
-        html.H3("Áreas por Tipo de Aptitud"),
-        dcc.Graph(id='grafico-areas')
-    ], style={'marginBottom': '30px', 'padding': '15px', 'backgroundColor': 'white', 'borderRadius': '8px', 'boxShadow': '0 2px 4px rgba(0,0,0,0.1)'}),
-    
-    # Gráfico de distribución
-    html.Div([
-        html.H3("Distribución por Aptitud"),
-        dcc.Graph(id='grafico-torta')
-    ], style={'marginBottom': '30px', 'padding': '15px', 'backgroundColor': 'white', 'borderRadius': '8px', 'boxShadow': '0 2px 4px rgba(0,0,0,0.1)'}),
-    
-    # Tabla de datos
-    html.Div([
-        html.H3("Datos por Municipio"),
-        html.Div(id='tabla-datos')
-    ], style={'padding': '15px', 'backgroundColor': 'white', 'borderRadius': '8px', 'boxShadow': '0 2px 4px rgba(0,0,0,0.1)'})
-    
-], style={'padding': '20px', 'fontFamily': 'Arial, sans-serif', 'backgroundColor': '#f8f9fa', 'minHeight': '100vh'})
+app = Dash(__name__, title="Aptitud ganadera en La Guajira")
+server = app.server  # lo usa gunicorn
 
-# Callbacks optimizados
+
+def miles(n):
+    return f"{n:,.0f}".replace(",", ".")
+
+
+def dato(valor, texto):
+    return html.Div([html.Div(valor, className="valor"), html.Div(texto, className="texto")], className="dato")
+
+
+app.layout = html.Main([
+    html.H1("¿Dónde se puede criar ganado en La Guajira?"),
+    html.P("Aptitud del suelo para producir carne bovina en pastoreo, por municipio."),
+    html.Div([
+        html.Label("Municipio", htmlFor="municipio"),
+        dcc.Dropdown(["Todos"] + sorted(df["municipio"].unique()), "Todos", id="municipio", clearable=False),
+    ], className="filtro"),
+    html.Div(id="datos", className="datos"),
+    dcc.Graph(id="mapa", config={"displayModeBar": False}),
+    html.H2("Hectáreas por aptitud"),
+    dcc.Graph(id="barras", config={"displayModeBar": False}),
+    html.H2("Municipios con más tierra apta"),
+    dash_table.DataTable(
+        id="tabla",
+        columns=[{"name": n, "id": i} for n, i in
+                 [("Municipio", "municipio"), ("Área (ha)", "total"), ("Apta (ha)", "apta"), ("% apta", "pct")]],
+        style_cell={"fontFamily": "Segoe UI, system-ui, sans-serif", "padding": "8px", "textAlign": "left"},
+        style_header={"fontWeight": "600"},
+        style_as_list_view=True,
+    ),
+    html.Footer("Fuente: zonificación de aptitud para carne bovina en pastoreo, La Guajira (Datos Abiertos Colombia)."),
+])
+
+
+def resumen(d):
+    t = d.groupby("municipio")["ha"].sum().rename("total").to_frame()
+    t["apta"] = d[d["aptitud"].isin(APTAS)].groupby("municipio")["ha"].sum()
+    t = t.fillna(0).sort_values("apta", ascending=False).reset_index()
+    t["pct"] = (100 * t["apta"] / t["total"]).map(lambda x: f"{x:.1f} %".replace(".", ","))
+    t["total"], t["apta"] = t["total"].map(miles), t["apta"].map(miles)
+    return t.to_dict("records")
+
+
 @app.callback(
-    [Output('mapa-interactivo', 'figure'),
-     Output('grafico-areas', 'figure'),
-     Output('grafico-torta', 'figure'),
-     Output('tabla-datos', 'children')],
-    Input('filtro-aptitud', 'value')
+    Output("datos", "children"), Output("mapa", "figure"), Output("barras", "figure"), Output("tabla", "data"),
+    Input("municipio", "value"),
 )
-def actualizar_dashboard(filtro):
-    try:
-        print(f"Callback ejecutado - Filtro: {filtro}")
-        
-        # Filtrar datos
-        if filtro == 'all':
-            datos_filtrados = df_mapa
-            datos_originales = df
-        else:
-            datos_filtrados = df_mapa[df_mapa['Aptitud'] == filtro]
-            datos_originales = df[df['Aptitud'] == filtro]
-        
-        print(f"Datos filtrados: {len(datos_filtrados)} filas")
-        
-        # 1. MAPA INTERACTIVO
-        if not datos_filtrados.empty:
-            fig_mapa = px.scatter_mapbox(
-                datos_filtrados,
-                lat="Latitud",
-                lon="Longitud",
-                hover_name="Municipio",
-                hover_data={
-                    "Aptitud": True, 
-                    "Área (ha)": ':,.0f',
-                    "Latitud": False,
-                    "Longitud": False
-                },
-                color="Aptitud",
-                size="Área (ha)",
-                size_max=15,
-                zoom=7,
-                height=400,
-                color_discrete_map=colores
-            )
-            fig_mapa.update_layout(
-                mapbox_style="open-street-map",
-                mapbox=dict(center=dict(lat=11.3, lon=-72.5)),
-                margin={"r": 0, "t": 30, "l": 0, "b": 0}
-            )
-        else:
-            fig_mapa = px.scatter_mapbox(title="No hay datos para mostrar")
-            fig_mapa.update_layout(mapbox_style="open-street-map")
-        
-        # 2. GRÁFICO DE ÁREAS
-        if not datos_originales.empty:
-            datos_agrupados = datos_originales.groupby('Aptitud')['Área (ha)'].sum().reset_index()
-            fig_areas = px.bar(
-                datos_agrupados,
-                x='Aptitud',
-                y='Área (ha)',
-                color='Aptitud',
-                color_discrete_map=colores,
-                title=""
-            )
-            fig_areas.update_layout(showlegend=False)
-        else:
-            fig_areas = px.bar(title="No hay datos para mostrar")
-        
-        # 3. GRÁFICO DE TORTA
-        if not datos_originales.empty and len(datos_originales) > 0:
-            fig_torta = px.pie(
-                datos_originales,
-                names='Aptitud',
-                values='Área (ha)',
-                color='Aptitud',
-                color_discrete_map=colores,
-                height=300
-            )
-        else:
-            fig_torta = px.pie(names=['Sin datos'], values=[1], height=300)
-        
-        # 4. TABLA DE DATOS
-        if not datos_originales.empty:
-            tabla = html.Table([
-                html.Thead(
-                    html.Tr([html.Th("Municipio"), html.Th("Aptitud"), html.Th("Área (ha)")])
-                ),
-                html.Tbody([
-                    html.Tr([
-                        html.Td(row['Municipio']),
-                        html.Td(row['Aptitud']),
-                        html.Td(f"{row['Área (ha)']:,.0f}")
-                    ]) for _, row in datos_originales.head(20).iterrows()  # Limitar a 20 filas
-                ])
-            ], style={'width': '100%', 'borderCollapse': 'collapse', 'border': '1px solid #ddd'})
-        else:
-            tabla = html.P("No hay datos para mostrar con el filtro seleccionado")
-        
-        print("Callback completado exitosamente")
-        return fig_mapa, fig_areas, fig_torta, tabla
-        
-    except Exception as e:
-        print(f"Error en callback: {e}")
-        # Figuras de error como fallback
-        fig_error = px.scatter(title=f"Error: {str(e)}")
-        return fig_error, fig_error, fig_error, html.P(f"Error: {str(e)}")
+def actualizar(municipio):
+    d = df if municipio == "Todos" else df[df["municipio"] == municipio]
+    area, apta = d["ha"].sum(), d.loc[d["aptitud"].isin(APTAS), "ha"].sum()
+    alta = d.loc[d["aptitud"] == "Aptitud alta", "ha"].sum()
+    datos = [
+        dato(f"{miles(area)} ha", "analizadas"),
+        dato(f"{100 * apta / area:.1f} %".replace(".", ","), "con alguna aptitud"),
+        dato(f"{miles(alta)} ha", "de aptitud alta"),
+    ]
 
-if __name__ == '__main__':
-    import os
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host='0.0.0.0', port=port, debug=False)
+    mapa = px.choropleth_map(
+        d, geojson=GEO, locations="id", color="aptitud", color_discrete_map=COLORES,
+        category_orders={"aptitud": ORDEN}, hover_name="municipio",
+        hover_data={"id": False, "aptitud": True, "ha": ":,.0f"},
+        labels={"aptitud": "Aptitud", "ha": "Hectáreas"},
+        center={"lat": 11.45, "lon": -72.45}, zoom=7.1, opacity=0.8, map_style="carto-positron", height=560,
+    )
+    mapa.update_traces(marker_line_width=0)
+    mapa.update_layout(margin=dict(l=0, r=0, t=0, b=0), legend=dict(x=0.01, y=0.99, bgcolor="rgba(255,255,255,.85)"))
+
+    suma = d.groupby("aptitud", as_index=False)["ha"].sum()
+    suma["texto"] = [f"{miles(h)} ha · {round(100 * h / area)} %" for h in suma["ha"]]
+    barras = px.bar(suma, x="ha", y="aptitud", color="aptitud", text="texto", orientation="h",
+                    color_discrete_map=COLORES, category_orders={"aptitud": ORDEN}, height=300)
+    barras.update_traces(textposition="auto")
+    barras.update_layout(showlegend=False, plot_bgcolor="white", margin=dict(l=0, r=0, t=5, b=0),
+                         xaxis=dict(visible=False), yaxis_title=None)
+    return datos, mapa, barras, resumen(d)
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8050)))

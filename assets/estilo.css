@@ -1,0 +1,10 @@
+body { margin: 0; background: #fff; color: #23302a; font-family: "Segoe UI", system-ui, sans-serif; }
+main { max-width: 1000px; margin: 0 auto; padding: 28px 20px 40px; }
+h1 { font-size: 1.9rem; margin: 0 0 4px; }
+h2 { font-size: 1.15rem; margin: 32px 0 8px; }
+.filtro { max-width: 320px; margin: 18px 0; }
+.filtro label { font-size: .9rem; font-weight: 600; }
+.datos { display: flex; flex-wrap: wrap; gap: 36px; margin-bottom: 16px; }
+.valor { font-size: 1.6rem; font-weight: 700; color: #1a7f4e; }
+.texto { font-size: .9rem; color: #55625b; }
+footer { margin-top: 28px; font-size: .82rem; color: #55625b; }
